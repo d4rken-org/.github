@@ -378,6 +378,61 @@ check "validate: rejects an unknown mode" test "$validate_rc" -ne 0
 run_validate MAVEN_MIRROR=yes
 check "validate: rejects a non-boolean maven-mirror" test "$validate_rc" -ne 0
 
+echo "== Failure summary"
+
+SUMMARY="$TESTS_DIR/gradle-failure-summary.sh"
+summary_dir="$WORK/summary"
+summary_coordinate='Failed to fetch maven artifact org.robolectric:android-all-instrumented:16-robolectric-13921718-i7'
+summary_url='https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.pom'
+
+# write_robolectric_failure <results dir> <root cause line>: the JUnit XML Gradle writes when Robolectric 4.16.1
+# cannot download android-all, shaped like a real one (failure element plus the system-err copy)
+write_robolectric_failure() {
+  mkdir -p "$1"
+  cat >"$1/TEST-eu.darken.fixture.PackageNameTest.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="eu.darken.fixture.PackageNameTest" tests="1" skipped="0" failures="1" errors="0">
+  <properties/>
+  <testcase name="classMethod" classname="eu.darken.fixture.PackageNameTest" time="0.005">
+    <failure message="java.lang.AssertionError: $summary_coordinate" type="java.lang.AssertionError">java.lang.AssertionError: $summary_coordinate
+	at org.robolectric.internal.dependency.MavenArtifactFetcher.fetchArtifact(MavenArtifactFetcher.java:129)
+Caused by: java.util.concurrent.ExecutionException: $2
+	at com.google.common.util.concurrent.AbstractFuture.getDoneValue(AbstractFuture.java:592)
+Caused by: $2
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:2013)
+</failure>
+  </testcase>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[ERROR: $summary_coordinate
+java.util.concurrent.ExecutionException: $2
+]]></system-err>
+</testsuite>
+EOF
+}
+
+# run_summary <name> <root cause line>: a failed Robolectric fetch as Gradle's default test logging prints it (exception
+# classes only), plus its JUnit XML; writes the summary to $summary_out
+run_summary() {
+  local dir="$summary_dir/$1"
+  mkdir -p "$dir"
+  printf '%s\n' \
+    '> Task :app:testFossDebugUnitTest FAILED' \
+    'PackageNameTest > classMethod FAILED' \
+    '    java.lang.AssertionError at MavenArtifactFetcher.java:129' \
+    '        Caused by: java.util.concurrent.ExecutionException at AbstractFuture.java:292' >"$dir/gradle.log"
+  write_robolectric_failure "$dir/test-results/testFossDebugUnitTest" "$2"
+  summary_out="$dir/summary.md"
+  : >"$summary_out"
+  GITHUB_STEP_SUMMARY="$summary_out" GRADLE_TEST_RESULTS="$dir/test-results" \
+    "$SUMMARY" "$dir/gradle.log" test-foss >/dev/null 2>&1 || true
+}
+
+run_summary http "java.io.IOException: Server returned HTTP response code: 429 for URL: $summary_url"
+check "summary: names the coordinate of a Robolectric fetch the mirror refused" has_text "$summary_out" "$summary_coordinate"
+check "summary: names the URL of a Robolectric fetch the mirror refused" has_text "$summary_out" "$summary_url"
+run_summary refused "java.net.ConnectException: Connection refused"
+check "summary: names the coordinate of a Robolectric fetch that could not connect" has_text "$summary_out" "$summary_coordinate"
+
 echo "== Pin check"
 
 CHECK_PINS="$TESTS_DIR/check-pins.sh"

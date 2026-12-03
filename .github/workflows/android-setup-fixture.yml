@@ -216,6 +216,7 @@ jobs:
         if: failure()
         env:
           SHAPE: ${{ matrix.shape }}
+          GRADLE_TEST_RESULTS: actions/android-setup/test-fixture/app/build/test-results
         run: actions/android-setup/tests/gradle-failure-summary.sh "$RUNNER_TEMP/gradle-$SHAPE.log" "$SHAPE"
 
   # Fails on purpose after Robolectric downloaded its jar; save-after-failure-check looks for the saved entry.
