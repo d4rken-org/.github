@@ -66,9 +66,22 @@ jobs:
       body-gz-b64: ${{ steps.rewrite.outputs.body-gz-b64 }}
       original-sha: ${{ steps.rewrite.outputs.original-sha }}
     steps:
+      # Callers pin this file by SHA; taking the action from that same commit
+      # keeps the two in lockstep. Anonymous, since this job has no token scopes.
+      - name: Fetch action source
+        env:
+          REPO: ${{ job.workflow_repository }}
+          SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          : "${REPO:?job.workflow_repository is empty}" "${SHA:?job.workflow_sha is empty}"
+          git init -q .dotgithub
+          git -C .dotgithub fetch -q --depth 1 --no-tags "https://github.com/${REPO}" "$SHA"
+          git -C .dotgithub checkout -q --detach FETCH_HEAD
+
       - name: Rewrite images
         id: rewrite
-        uses: d4rken-org/.github/actions/thumbnail-analyze@78589e3c8eea7415816771b68965e07766b4c6fb
+        uses: ./.dotgithub/actions/thumbnail-analyze
         with:
           target-height: ${{ inputs.target-height }}
           min-height: ${{ inputs.min-height }}

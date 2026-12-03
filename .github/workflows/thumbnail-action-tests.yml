@@ -46,3 +46,11 @@ jobs:
             echo "::error::dist/ is out of date. Run 'npm run build' in actions/thumbnail-analyze and commit the result."
             exit 1
           fi
+
+  # Push and pull_request events carry no issue body, so analyze exits early and
+  # apply never runs. What this covers is analyze fetching and loading the action
+  # from its own commit with no token scopes.
+  workflow-call:
+    permissions:
+      issues: write # requested by the nested apply job; caller must grant it
+    uses: ./.github/workflows/thumbnail-images.yml
