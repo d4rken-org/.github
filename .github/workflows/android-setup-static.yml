@@ -35,15 +35,15 @@ jobs:
           shellcheck --version
           shellcheck actions/android-setup/*.sh actions/android-setup/tests/*.sh
 
-      # Scoped to the android-setup workflows.
+      # Scoped to the android-setup workflows. rhysd/actionlint 1.7.12, pinned by digest.
       - name: actionlint
-        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
-        with:
-          args: >-
-            -color
-            .github/workflows/android-setup-static.yml
-            .github/workflows/android-setup-scripts.yml
-            .github/workflows/android-setup-fixture.yml
+        run: >-
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo
+          rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+          .github/workflows/android-setup-static.yml
+          .github/workflows/android-setup-scripts.yml
+          .github/workflows/android-setup-fixture.yml
 
       - name: zizmor
         run: |

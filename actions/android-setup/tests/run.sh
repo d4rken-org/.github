@@ -404,7 +404,10 @@ check "pins: rejects a SHA without a version comment" test "$pins_rc" -ne 0
 check "pins: reports file and line for a missing version comment" has_text "$pins_out" "$pins_file:4: missing"
 run_pins '      - uses: docker://alpine:3'
 check "pins: rejects docker:// without a digest" test "$pins_rc" -ne 0
-check "pins: reports file and line for docker://" has_text "$pins_out" "$pins_file:4: docker image"
+check "pins: reports file and line for docker://" has_text "$pins_out" "$pins_file:4: docker:// reference"
+run_pins '      - uses: docker://alpine@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+check "pins: rejects a digest-pinned docker:// reference" test "$pins_rc" -ne 0
+check "pins: reports file and line for a digest-pinned docker://" has_text "$pins_out" "$pins_file:4: docker:// reference"
 run_pins '      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2'
 check "pins: accepts a SHA with a version comment" test "$pins_rc" -eq 0
 run_pins '      - uses: ./actions/android-setup'

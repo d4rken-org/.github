@@ -2,8 +2,8 @@
 # Checks that every `uses:` is pinned to a full commit SHA with a version comment:
 #   uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2   accepted
 #   uses: ./actions/android-setup                                              accepted
-#   uses: docker://alpine@sha256:<64 hex>                                      accepted
 #   uses: actions/checkout@v6                                                  rejected
+#   uses: docker://alpine@sha256:<64 hex>                                      rejected
 #
 # Usage: check-pins.sh [file...]
 # Without arguments it checks actions/android-setup/**/*.yml (except test-fixture/ and tests/builds/) and
@@ -32,7 +32,6 @@ uses_re='^[[:space:]]*(-[[:space:]]+)?uses:(.*)$'
 trim_re='^[[:space:]]*(.*[^[:space:]])?[[:space:]]*$'
 double_quoted_re='^"(.*)"$'
 single_quoted_re="^'(.*)'\$"
-docker_re='^docker://[^@[:space:]]+@sha256:[0-9a-f]{64}$'
 remote_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[^@[:space:]]+)?@([^@[:space:]]+)$'
 version_re='^v[0-9]+(\.[0-9]+)*$'
 
@@ -55,7 +54,7 @@ classify() {
   elif [[ "$value" == ./* ]]; then
     return 0
   elif [[ "$value" == docker://* ]]; then
-    [[ "$value" =~ $docker_re ]] || reason="docker image not pinned by @sha256:<64 hex>: $value"
+    reason="docker:// reference instead of an owner/repo@<sha> action: $value"
   elif [[ "$value" =~ $remote_re ]]; then
     ref=${BASH_REMATCH[2]}
     if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
@@ -68,7 +67,7 @@ classify() {
       reason="branch or tag ref instead of a commit SHA: $value"
     fi
   else
-    reason="not a ./ path, owner/repo[/path]@<sha> or docker://…@sha256: reference: $value"
+    reason="not a ./ path or owner/repo[/path]@<sha> reference: $value"
   fi
 }
 
