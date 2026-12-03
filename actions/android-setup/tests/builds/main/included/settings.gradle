@@ -1,0 +1,11 @@
+pluginManagement {
+    // Without Maven Central, so this container has to stay as declared
+    repositories {
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'included'
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS included pluginManagement: ${describe(pluginManagement.repositories)}"

@@ -1,0 +1,5 @@
+// No pluginManagement block: Gradle's implicit default is the Gradle Plugin Portal only
+rootProject.name = 'empty-plugin-management'
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS empty-plugin-management pluginManagement: ${describe(pluginManagement.repositories)}"

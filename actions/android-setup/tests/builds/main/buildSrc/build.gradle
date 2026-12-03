@@ -1,0 +1,21 @@
+// No settings file: pluginManagement is empty, like a kotlin-dsl buildSrc
+plugins {
+    id 'java'
+    id 'org.gradle.test-retry' version '1.6.2' apply false
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        url = System.getenv('MIRROR_TEST_OTHER_URL')
+        allowInsecureProtocol = true
+    }
+}
+
+dependencies {
+    implementation 'mirroronly:buildsrc-dep:1.0'
+}
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS main buildSrc project: ${describe(repositories)}"
+println "RESOLVED main buildSrc: ${configurations.runtimeClasspath.files*.name.sort().join(' ')}"

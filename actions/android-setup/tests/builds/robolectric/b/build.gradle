@@ -1,0 +1,11 @@
+plugins {
+    id 'java'
+}
+
+tasks.withType(Test).configureEach {
+    systemProperty 'robolectric.dependency.repo.url', 'https://custom.example/maven2'
+}
+
+afterEvaluate {
+    println "ROBOLECTRIC :b: ${tasks.named('test').get().systemProperties['robolectric.dependency.repo.url']}"
+}

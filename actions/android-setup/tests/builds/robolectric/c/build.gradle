@@ -1,0 +1,11 @@
+plugins {
+    id 'java'
+}
+
+test {
+    systemProperty 'robolectric.dependency.repo.url', 'https://eager.example/maven2'
+}
+
+afterEvaluate {
+    println "ROBOLECTRIC :c: ${tasks.named('test').get().systemProperties['robolectric.dependency.repo.url']}"
+}

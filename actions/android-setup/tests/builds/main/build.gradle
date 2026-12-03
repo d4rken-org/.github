@@ -1,0 +1,32 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        maven {
+            url = System.getenv('MIRROR_TEST_OTHER_URL')
+            allowInsecureProtocol = true
+        }
+    }
+    dependencies {
+        classpath 'mirroronly:buildscript-dep:1.0'
+        classpath 'com.google.code.findbugs:jsr305:3.0.2'
+    }
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+        maven {
+            url = System.getenv('MIRROR_TEST_OTHER_URL')
+            allowInsecureProtocol = true
+        }
+    }
+}
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS main buildscript: ${describe(buildscript.repositories)}"
+println "REPOS main root project: ${describe(repositories)}"
+println "RESOLVED main buildscript: ${buildscript.configurations.classpath.files*.name.sort().join(' ')}"
+
+tasks.register('verify') {
+    dependsOn ':app:resolveDeps', gradle.includedBuild('included').task(':resolveDeps')
+}
