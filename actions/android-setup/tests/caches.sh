@@ -41,6 +41,14 @@ list_entries() {
   gh api --paginate "$url" | jq -s '[.[].actions_caches[]]'
 }
 
+# indent <text>: prints each line of text indented by two spaces
+indent() {
+  local line
+  while IFS= read -r line; do
+    printf '  %s\n' "$line"
+  done <<<"$1"
+}
+
 # matching_keys <prefix>
 matching_keys() {
   list_entries "$1" | jq -r --arg prefix "$1" '.[] | select(.key | startswith($prefix)) | .key'
@@ -51,7 +59,7 @@ cmd_expect_some() {
   keys="$(matching_keys "$prefix")"
   [[ -n "$keys" ]] || die "No cache entry of $REF has a key starting with $prefix"
   echo "Cache entries of $REF starting with $prefix:"
-  sed 's/^/  /' <<<"$keys"
+  indent "$keys"
 }
 
 cmd_expect_none() {
@@ -59,7 +67,7 @@ cmd_expect_none() {
   keys="$(matching_keys "$prefix")"
   if [[ -n "$keys" ]]; then
     echo "Cache entries of $REF starting with $prefix:"
-    sed 's/^/  /' <<<"$keys"
+    indent "$keys"
     die "Expected no cache entry of $REF with a key starting with $prefix"
   fi
   echo "No cache entry of $REF has a key starting with $prefix"
