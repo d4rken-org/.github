@@ -28,6 +28,8 @@ defaults:
     shell: bash
 
 jobs:
+  # zizmor's self-repository audit wants $/actions/android-setup, but actionlint 1.7.12 rejects $/ references,
+  # so every step below keeps ./actions/android-setup.
   cold:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -59,7 +61,7 @@ jobs:
       # test-gplay leaves robolectric-instance at its default, the job id plus a hash of the matrix values.
       - name: Set up
         if: matrix.shape != 'test-foss'
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'false'
           robolectric: ${{ matrix.robolectric }}
@@ -68,7 +70,7 @@ jobs:
 
       - name: Set up with an explicit Robolectric instance
         if: matrix.shape == 'test-foss'
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'false'
           robolectric: ${{ matrix.robolectric }}
@@ -85,7 +87,7 @@ jobs:
 
       - name: Save the Robolectric jars
         if: always() && matrix.shape != 'test-foss'
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           mode: save
           robolectric: ${{ matrix.robolectric }}
@@ -94,7 +96,7 @@ jobs:
 
       - name: Save the Robolectric jars of the explicit instance
         if: always() && matrix.shape == 'test-foss'
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           mode: save
           robolectric: ${{ matrix.robolectric }}
@@ -133,7 +135,7 @@ jobs:
       # per repository, and offline resolution needs the repositories of the cold build.
       - name: Set up
         if: matrix.shape != 'test-foss'
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'true'
           robolectric: ${{ matrix.robolectric }}
@@ -142,7 +144,7 @@ jobs:
 
       - name: Set up with an explicit Robolectric instance
         if: matrix.shape == 'test-foss'
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'true'
           robolectric: ${{ matrix.robolectric }}
@@ -198,7 +200,7 @@ jobs:
         run: actions/android-setup/tests/block-hosts.sh repo.maven.apache.org repo1.maven.org
 
       - name: Set up
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           gradle-cache-disabled: 'true'
           robolectric: 'false'
@@ -237,7 +239,7 @@ jobs:
 
       # A group of its own, so the restore finds nothing and Robolectric downloads the jar.
       - name: Set up
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'true'
           robolectric: 'true'
@@ -254,7 +256,7 @@ jobs:
 
       - name: Save the Robolectric jars
         if: always()
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           mode: save
           robolectric: 'true'
@@ -300,7 +302,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up with the default cache-read-only
-        uses: ./actions/android-setup
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           robolectric: 'false'
 
