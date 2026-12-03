@@ -1,0 +1,132 @@
+// Installed by d4rken-org/.github actions/android-setup (mirror-guard.sh).
+//
+// Puts a Maven Central mirror ahead of Maven Central. In every repository container that
+// contains Maven Central the effective order becomes:
+//
+//   declared:  google(), mavenCentral(), maven { url = 'https://example.com/m2/' }
+//   effective: <mirror>, google(), maven { url = 'https://example.com/m2/' }, mavenCentral()
+//
+// An empty settings pluginManagement.repositories list (Gradle's implicit "Gradle Plugin Portal
+// only") becomes [<mirror>, gradlePluginPortal()]. Other containers are left untouched.
+//
+// Plugin and buildscript classpaths resolve while the scripts are still being evaluated, so the
+// order is maintained on every add and remove instead of being fixed up once afterwards.
+
+class MavenCentralMirrorOrdering {
+    static final Set<String> CENTRAL_HOSTS = ['repo.maven.apache.org', 'repo1.maven.org'] as Set
+    static final Logger LOG = Logging.getLogger(MavenCentralMirrorOrdering)
+
+    final RepositoryHandler repos
+    final String mirrorUrl
+    final boolean implicitPortal
+    private MavenArtifactRepository mirror
+    private ArtifactRepository injectedPortal
+    private boolean busy
+
+    MavenCentralMirrorOrdering(RepositoryHandler repos, String mirrorUrl, boolean implicitPortal) {
+        this.repos = repos
+        this.mirrorUrl = mirrorUrl
+        this.implicitPortal = implicitPortal
+        repos.whenObjectAdded({ this.reconcile() } as Action)
+        repos.whenObjectRemoved({ this.reconcile() } as Action)
+        reconcile()
+    }
+
+    static boolean isCentral(ArtifactRepository repo) {
+        repo instanceof MavenArtifactRepository && repo.url?.host in CENTRAL_HOSTS
+    }
+
+    private boolean isOwn(ArtifactRepository repo) {
+        repo.is(mirror) || repo.is(injectedPortal)
+    }
+
+    private boolean contains(ArtifactRepository repo) {
+        repo != null && repos.any { it.is(repo) }
+    }
+
+    void reconcile() {
+        if (busy) return
+        busy = true
+        try {
+            List<ArtifactRepository> declared = repos.toList().findAll { !isOwn(it) }
+            boolean hasCentral = declared.any { isCentral(it) }
+            boolean wantMirror = hasCentral || (implicitPortal && declared.isEmpty())
+            boolean wantPortal = !hasCentral && implicitPortal && declared.isEmpty()
+
+            if (!wantPortal && contains(injectedPortal)) repos.remove(injectedPortal)
+            if (!wantMirror && contains(mirror)) repos.remove(mirror)
+
+            if (wantMirror && !(repos.size() > 0 && repos.first().is(mirror))) {
+                if (mirror == null) {
+                    String url = mirrorUrl
+                    mirror = repos.maven({ MavenArtifactRepository it ->
+                        it.name = 'MavenCentralMirror'
+                        it.url = url
+                        it.allowInsecureProtocol = url.startsWith('http:')
+                    } as Action)
+                }
+                if (contains(mirror)) repos.remove(mirror)
+                repos.addFirst(mirror)
+            }
+            if (wantPortal && !contains(injectedPortal)) {
+                if (injectedPortal == null) {
+                    injectedPortal = repos.gradlePluginPortal()
+                } else {
+                    repos.addLast(injectedPortal)
+                }
+            }
+
+            if (hasCentral) {
+                List<ArtifactRepository> current = repos.toList()
+                int firstCentral = current.findIndexOf { isCentral(it) }
+                int lastOther = current.findLastIndexOf { !isCentral(it) }
+                if (firstCentral < lastOther) {
+                    List<ArtifactRepository> central = current.findAll { isCentral(it) }
+                    central.each { repos.remove(it) }
+                    central.each { repos.addLast(it) }
+                }
+            }
+        } finally {
+            busy = false
+        }
+    }
+
+    String describe() {
+        repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(', ')
+    }
+
+    // Every rewrite leaves the mirror in the container; untouched containers never get it.
+    void logIfRewritten(String scope) {
+        if (contains(mirror)) LOG.info("Maven Central mirror: ${scope} repositories: ${describe()}")
+    }
+}
+
+def mirrorUrl = '@MIRROR_URL@'
+def robolectricRepoUrl = mirrorUrl.replaceAll('/+$', '')
+
+beforeSettings { Settings settings ->
+    def pluginManagement = new MavenCentralMirrorOrdering(settings.pluginManagement.repositories, mirrorUrl, true)
+    def dependencyResolution = new MavenCentralMirrorOrdering(settings.dependencyResolutionManagement.repositories, mirrorUrl, false)
+    settings.gradle.settingsEvaluated { Settings evaluated ->
+        def build = "build '${evaluated.rootProject.name}'"
+        pluginManagement.logIfRewritten("${build} settings pluginManagement")
+        dependencyResolution.logIfRewritten("${build} settings dependencyResolutionManagement")
+    }
+}
+
+allprojects { Project project ->
+    def buildscriptRepos = new MavenCentralMirrorOrdering(project.buildscript.repositories, mirrorUrl, false)
+    def projectRepos = new MavenCentralMirrorOrdering(project.repositories, mirrorUrl, false)
+    project.afterEvaluate {
+        def scope = "project '${project.buildTreePath}'"
+        buildscriptRepos.logIfRewritten("${scope} buildscript")
+        projectRepos.logIfRewritten(scope)
+    }
+
+    // Registered before the project's own configuration, so a value the build sets itself wins.
+    project.tasks.withType(Test).configureEach { Test test ->
+        if (!test.systemProperties.containsKey('robolectric.dependency.repo.url')) {
+            test.systemProperty('robolectric.dependency.repo.url', robolectricRepoUrl)
+        }
+    }
+}
