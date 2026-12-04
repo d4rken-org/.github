@@ -529,6 +529,54 @@ run_save_check "$save_file"
 check "save conditions: rejects a validate step without if: despite if: always() in the inputs" test "$save_rc" -ne 0
 check "save conditions: names the validate step without if:" has_text "$save_out" "step 'Validate inputs' can run in save mode"
 
+# insert_step <copy name> <name of the step to insert before> <lines file>: writes a copy of action.yml with the
+# lines inserted before that step to save_file
+insert_step() {
+  save_file="$save_dir/$1.yml"
+  awk -v before="    - name: $2" -v lines="$3" '$0 == before { while ((getline line < lines) > 0) print line } { print }' \
+    "$ACTION_YML" >"$save_file"
+}
+
+mutate_action check-commented '/- name: Check the Robolectric jars for changes$/,/^      if:/{s/^\(      if: .*\)!cancelled() && \(.*\)$/\1\2 # !cancelled() handled by the caller/}'
+check "save conditions: the commented-condition mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a status function that only appears in a comment" test "$save_rc" -ne 0
+check "save conditions: names the step whose status function is only in a comment" has_text "$save_out" "step 'Check the Robolectric jars for changes' can run in save mode"
+
+mutate_action check-quoted-commented '/- name: Check the Robolectric jars for changes$/,/^      if:/{s/^      if: \(.*\)!cancelled() && \(.*\)$/      if: "\1\2" # always()/}'
+check "save conditions: the quoted-condition mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a quoted condition whose status function is only in a comment" test "$save_rc" -ne 0
+check "save conditions: names the step with the quoted condition" has_text "$save_out" "step 'Check the Robolectric jars for changes' can run in save mode"
+
+mutate_action save-block-scalar '/- name: Save the Robolectric jars$/{n;s/^      if: \(.*\)$/      if: >-\n        \1/}'
+check "save conditions: the block-scalar mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: accepts a block-scalar condition with !cancelled()" test "$save_rc" -eq 0
+if [[ "$save_rc" -ne 0 ]]; then cat "$save_out"; fi
+
+mutate_action save-block-scalar-unsafe '/- name: Save the Robolectric jars$/{n;s/^      if: \(.*\)!cancelled() && \(.*\)$/      if: >-\n        \1\2/}'
+check "save conditions: the unsafe block-scalar mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a block-scalar condition without a status function" test "$save_rc" -ne 0
+check "save conditions: names the step with the unsafe block-scalar condition" has_text "$save_out" "step 'Save the Robolectric jars' can run in save mode"
+
+printf '%s\n' '    - name: Shared step' "      if: \${{ inputs.mode == 'setup' || inputs.mode == 'save' }}" \
+  '      shell: bash' '      run: echo shared' >"$save_dir/shared-step.lines"
+insert_step shared-step 'Skip saving' "$save_dir/shared-step.lines"
+check "save conditions: the shared-step insertion changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a step that runs in either mode without a status function" test "$save_rc" -ne 0
+check "save conditions: names the step that runs in either mode" has_text "$save_out" "step 'Shared step' can run in save mode"
+
+printf '%s\n' '    - name: Negated step' "      if: \${{ !(inputs.mode == 'setup') }}" \
+  '      shell: bash' '      run: echo negated' >"$save_dir/negated-step.lines"
+insert_step negated-step 'Skip saving' "$save_dir/negated-step.lines"
+check "save conditions: the negated-step insertion changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a negated setup condition without a status function" test "$save_rc" -ne 0
+check "save conditions: names the step with the negated setup condition" has_text "$save_out" "step 'Negated step' can run in save mode"
+
 echo "== Gradle"
 
 mkdir -p "$GUH/wrapper" "$HOME/.gradle/wrapper/dists"
