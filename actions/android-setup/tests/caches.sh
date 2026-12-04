@@ -2,7 +2,6 @@
 # Queries the Actions caches of one ref for the android-setup fixture workflow.
 #
 # Usage:
-#   caches.sh expect-some <prefix>   Fails unless at least one entry's key starts with prefix.
 #   caches.sh expect-none <prefix>   Fails if any entry's key starts with prefix.
 #   caches.sh report                 Writes the entries of this run attempt and the gradle-* entries to the job
 #                                    summary, with per-shape totals of the asfx- entries.
@@ -52,14 +51,6 @@ indent() {
 # matching_keys <prefix>
 matching_keys() {
   list_entries "$1" | jq -r --arg prefix "$1" '.[] | select(.key | startswith($prefix)) | .key'
-}
-
-cmd_expect_some() {
-  local prefix=$1 keys
-  keys="$(matching_keys "$prefix")"
-  [[ -n "$keys" ]] || die "No cache entry of $REF has a key starting with $prefix"
-  echo "Cache entries of $REF starting with $prefix:"
-  indent "$keys"
 }
 
 cmd_expect_none() {
@@ -132,11 +123,11 @@ cmd_report() {
 
 require_env GH_TOKEN REPO REF
 case "${1:-}" in
-  expect-some | expect-none)
+  expect-none)
     (($# == 2)) || die "usage: caches.sh $1 <prefix>"
     [[ -n "$2" ]] || die "the prefix must not be empty"
-    if [[ "$1" == expect-some ]]; then cmd_expect_some "$2"; else cmd_expect_none "$2"; fi
+    cmd_expect_none "$2"
     ;;
   report) cmd_report ;;
-  *) die "usage: caches.sh expect-some <prefix> | expect-none <prefix> | report" ;;
+  *) die "usage: caches.sh expect-none <prefix> | report" ;;
 esac

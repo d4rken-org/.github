@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic tests for mirror-guard.sh, maven-mirror.init.gradle, robolectric.sh, validate-inputs.sh and
-# check-pins.sh.
+# Hermetic tests for mirror-guard.sh, maven-mirror.init.gradle, robolectric.sh, validate-inputs.sh,
+# check-pins.sh and check-save-conditions.sh.
 # Fake repositories run on 127.0.0.1; Maven Central, the Gradle Plugin Portal and (if Gradle 9.5.0 is not
 # downloaded yet) services.gradle.org are reached over the network.
 # Gradle runs with a temporary GRADLE_USER_HOME that only shares wrapper/dists with ~/.gradle.
@@ -477,6 +477,57 @@ pins_rc=0
 check "pins: the repository passes" test "$pins_rc" -eq 0
 check "pins: the repository check finds the action's uses" lacks_text "$pins_out" "check-pins: 0 uses"
 if [[ "$pins_rc" -ne 0 ]]; then cat "$pins_out"; fi
+
+echo "== Save-mode conditions"
+
+CHECK_SAVE="$TESTS_DIR/check-save-conditions.sh"
+ACTION_YML="$ACTION_DIR/action.yml"
+save_dir="$WORK/save-conditions"
+save_out="$WORK/save-conditions.out"
+mkdir -p "$save_dir"
+
+# run_save_check <file>
+run_save_check() {
+  save_rc=0
+  "$CHECK_SAVE" "$1" >"$save_out" 2>&1 || save_rc=$?
+}
+
+# mutate_action <name> <sed script>: writes a copy of action.yml edited by the sed script to save_file
+mutate_action() {
+  save_file="$save_dir/$1.yml"
+  sed -e "$2" "$ACTION_YML" >"$save_file"
+}
+
+differs() { ! cmp -s -- "$1" "$2"; }
+
+run_save_check "$ACTION_YML"
+check "save conditions: action.yml passes" test "$save_rc" -eq 0
+check "save conditions: action.yml has 4 steps that can run in save mode" has_text "$save_out" ", 4 can run in save mode, 0 rejected"
+if [[ "$save_rc" -ne 0 ]]; then cat "$save_out"; fi
+
+mutate_action save-without-cancelled '/- name: Save the Robolectric jars$/{n;s/!cancelled() && //}'
+check "save conditions: the save step mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a save step without !cancelled()" test "$save_rc" -ne 0
+check "save conditions: names the save step without !cancelled()" has_text "$save_out" "step 'Save the Robolectric jars' can run in save mode"
+
+mutate_action check-without-if '/- name: Check the Robolectric jars for changes$/,/^      if:/{/^      if:/d}'
+check "save conditions: the check step mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a check step without if:" test "$save_rc" -ne 0
+check "save conditions: names the check step without if:" has_text "$save_out" "step 'Check the Robolectric jars for changes' can run in save mode"
+
+mutate_action save-with-always '/- name: Save the Robolectric jars$/{n;s/!cancelled() && /always() \&\& /}'
+check "save conditions: the always() mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: accepts a save step with always()" test "$save_rc" -eq 0
+if [[ "$save_rc" -ne 0 ]]; then cat "$save_out"; fi
+
+mutate_action validate-without-if '/- name: Validate inputs$/,/^      if:/{/^      if:/d}'
+check "save conditions: the validate step mutation changed the copy" differs "$ACTION_YML" "$save_file"
+run_save_check "$save_file"
+check "save conditions: rejects a validate step without if: despite if: always() in the inputs" test "$save_rc" -ne 0
+check "save conditions: names the validate step without if:" has_text "$save_out" "step 'Validate inputs' can run in save mode"
 
 echo "== Gradle"
 

@@ -5,7 +5,6 @@ name: Android setup fixture
 #   warm                      Restores them read-only, blocks Maven Central and the mirror, and builds offline.
 #   central-blocked           Builds without any cache with only Maven Central blocked, so everything comes
 #                             from the mirror.
-#   save-after-failure        Save mode still saves the Robolectric jars after an earlier step failed.
 #   read-only-default         On pull requests the default cache-read-only writes no Gradle cache entry.
 #   report                    Lists the cache entries this run created.
 # The asfx-<run id>-<run attempt>- key prefixes keep every run attempt apart from all others.
@@ -219,74 +218,6 @@ jobs:
           GRADLE_TEST_RESULTS: actions/android-setup/test-fixture/app/build/test-results
         run: actions/android-setup/tests/gradle-failure-summary.sh "$RUNNER_TEMP/gradle-$SHAPE.log" "$SHAPE"
 
-  # Fails on purpose after Robolectric downloaded its jar; save-after-failure-check looks for the saved entry.
-  save-after-failure:
-    needs: cold
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    continue-on-error: true
-    permissions:
-      contents: read
-    # The values of cold's test-foss job: without a matrix the key differs in the matrix hash, so setup-gradle
-    # restores test-foss's entry through its job restore key.
-    env:
-      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ github.run_attempt }}-test-foss-
-      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: test-foss
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      # A group of its own, so the restore finds nothing and Robolectric downloads the jar.
-      - name: Set up
-        uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          cache-read-only: 'true'
-          robolectric: 'true'
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}-failsave
-          robolectric-instance: failsave
-
-      - name: Run testFossDebugUnitTest
-        working-directory: actions/android-setup/test-fixture
-        run: ./gradlew testFossDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle-failsave.log"
-
-      - name: Fail on purpose
-        run: exit 1
-
-      - name: Save the Robolectric jars
-        if: always()
-        uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          mode: save
-          robolectric: 'true'
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}-failsave
-          robolectric-instance: failsave
-
-  save-after-failure-check:
-    needs: save-after-failure
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Check that save mode saved the jars
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
-          PREFIX: ${{ runner.os }}-robolectric-asfx-${{ github.run_id }}-${{ github.run_attempt }}-failsave-4.16.1-
-        run: actions/android-setup/tests/caches.sh expect-some "$PREFIX"
-
   # On a push to the default branch the default cache-read-only writes by design.
   read-only-default:
     if: github.event_name == 'pull_request'
@@ -338,8 +269,6 @@ jobs:
       - cold
       - warm
       - central-blocked
-      - save-after-failure
-      - save-after-failure-check
       - read-only-default
       - read-only-default-check
     if: ${{ !cancelled() }}
