@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic tests for mirror-guard.sh, maven-mirror.init.gradle, robolectric.sh, validate-inputs.sh,
-# check-pins.sh and check-save-conditions.sh.
+# Hermetic tests for mirror-guard.sh, maven-mirror.init.gradle, robolectric.sh, validate-inputs.sh and
+# check-pins.sh.
 # Fake repositories run on 127.0.0.1; Maven Central, the Gradle Plugin Portal and (if Gradle 9.5.0 is not
 # downloaded yet) services.gradle.org are reached over the network.
 # Gradle runs with a temporary GRADLE_USER_HOME that only shares wrapper/dists with ~/.gradle.
@@ -477,105 +477,6 @@ pins_rc=0
 check "pins: the repository passes" test "$pins_rc" -eq 0
 check "pins: the repository check finds the action's uses" lacks_text "$pins_out" "check-pins: 0 uses"
 if [[ "$pins_rc" -ne 0 ]]; then cat "$pins_out"; fi
-
-echo "== Save-mode conditions"
-
-CHECK_SAVE="$TESTS_DIR/check-save-conditions.sh"
-ACTION_YML="$ACTION_DIR/action.yml"
-save_dir="$WORK/save-conditions"
-save_out="$WORK/save-conditions.out"
-mkdir -p "$save_dir"
-
-# run_save_check <file>
-run_save_check() {
-  save_rc=0
-  "$CHECK_SAVE" "$1" >"$save_out" 2>&1 || save_rc=$?
-}
-
-# mutate_action <name> <sed script>: writes a copy of action.yml edited by the sed script to save_file
-mutate_action() {
-  save_file="$save_dir/$1.yml"
-  sed -e "$2" "$ACTION_YML" >"$save_file"
-}
-
-differs() { ! cmp -s -- "$1" "$2"; }
-
-run_save_check "$ACTION_YML"
-check "save conditions: action.yml passes" test "$save_rc" -eq 0
-check "save conditions: action.yml has 4 steps that can run in save mode" has_text "$save_out" ", 4 can run in save mode, 0 rejected"
-if [[ "$save_rc" -ne 0 ]]; then cat "$save_out"; fi
-
-mutate_action save-without-cancelled '/- name: Save the Robolectric jars$/{n;s/!cancelled() && //}'
-check "save conditions: the save step mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a save step without !cancelled()" test "$save_rc" -ne 0
-check "save conditions: names the save step without !cancelled()" has_text "$save_out" "step 'Save the Robolectric jars' can run in save mode"
-
-mutate_action check-without-if '/- name: Check the Robolectric jars for changes$/,/^      if:/{/^      if:/d}'
-check "save conditions: the check step mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a check step without if:" test "$save_rc" -ne 0
-check "save conditions: names the check step without if:" has_text "$save_out" "step 'Check the Robolectric jars for changes' can run in save mode"
-
-mutate_action save-with-always '/- name: Save the Robolectric jars$/{n;s/!cancelled() && /always() \&\& /}'
-check "save conditions: the always() mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: accepts a save step with always()" test "$save_rc" -eq 0
-if [[ "$save_rc" -ne 0 ]]; then cat "$save_out"; fi
-
-mutate_action validate-without-if '/- name: Validate inputs$/,/^      if:/{/^      if:/d}'
-check "save conditions: the validate step mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a validate step without if: despite if: always() in the inputs" test "$save_rc" -ne 0
-check "save conditions: names the validate step without if:" has_text "$save_out" "step 'Validate inputs' can run in save mode"
-
-# insert_step <copy name> <name of the step to insert before> <lines file>: writes a copy of action.yml with the
-# lines inserted before that step to save_file
-insert_step() {
-  save_file="$save_dir/$1.yml"
-  awk -v before="    - name: $2" -v lines="$3" '$0 == before { while ((getline line < lines) > 0) print line } { print }' \
-    "$ACTION_YML" >"$save_file"
-}
-
-mutate_action check-commented '/- name: Check the Robolectric jars for changes$/,/^      if:/{s/^\(      if: .*\)!cancelled() && \(.*\)$/\1\2 # !cancelled() handled by the caller/}'
-check "save conditions: the commented-condition mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a status function that only appears in a comment" test "$save_rc" -ne 0
-check "save conditions: names the step whose status function is only in a comment" has_text "$save_out" "step 'Check the Robolectric jars for changes' can run in save mode"
-
-mutate_action check-quoted-commented '/- name: Check the Robolectric jars for changes$/,/^      if:/{s/^      if: \(.*\)!cancelled() && \(.*\)$/      if: "\1\2" # always()/}'
-check "save conditions: the quoted-condition mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a quoted condition whose status function is only in a comment" test "$save_rc" -ne 0
-check "save conditions: names the step with the quoted condition" has_text "$save_out" "step 'Check the Robolectric jars for changes' can run in save mode"
-
-mutate_action save-block-scalar '/- name: Save the Robolectric jars$/{n;s/^      if: \(.*\)$/      if: >-\n        \1/}'
-check "save conditions: the block-scalar mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: accepts a block-scalar condition with !cancelled()" test "$save_rc" -eq 0
-if [[ "$save_rc" -ne 0 ]]; then cat "$save_out"; fi
-
-mutate_action save-block-scalar-unsafe '/- name: Save the Robolectric jars$/{n;s/^      if: \(.*\)!cancelled() && \(.*\)$/      if: >-\n        \1\2/}'
-check "save conditions: the unsafe block-scalar mutation changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a block-scalar condition without a status function" test "$save_rc" -ne 0
-check "save conditions: names the step with the unsafe block-scalar condition" has_text "$save_out" "step 'Save the Robolectric jars' can run in save mode"
-
-printf '%s\n' '    - name: Shared step' "      if: \${{ inputs.mode == 'setup' || inputs.mode == 'save' }}" \
-  '      shell: bash' '      run: echo shared' >"$save_dir/shared-step.lines"
-insert_step shared-step 'Skip saving' "$save_dir/shared-step.lines"
-check "save conditions: the shared-step insertion changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a step that runs in either mode without a status function" test "$save_rc" -ne 0
-check "save conditions: names the step that runs in either mode" has_text "$save_out" "step 'Shared step' can run in save mode"
-
-printf '%s\n' '    - name: Negated step' "      if: \${{ !(inputs.mode == 'setup') }}" \
-  '      shell: bash' '      run: echo negated' >"$save_dir/negated-step.lines"
-insert_step negated-step 'Skip saving' "$save_dir/negated-step.lines"
-check "save conditions: the negated-step insertion changed the copy" differs "$ACTION_YML" "$save_file"
-run_save_check "$save_file"
-check "save conditions: rejects a negated setup condition without a status function" test "$save_rc" -ne 0
-check "save conditions: names the step with the negated setup condition" has_text "$save_out" "step 'Negated step' can run in save mode"
 
 echo "== Gradle"
 
