@@ -3,14 +3,14 @@
 #
 # Usage:
 #   caches.sh expect-none <prefix>   Fails if any entry's key starts with prefix.
-#   caches.sh report                 Writes the entries of this run attempt and the gradle-* entries to the job
+#   caches.sh report                 Writes the entries of this run and the gradle-* entries to the job
 #                                    summary, with per-shape totals of the asfx- entries.
 #
 # Environment:
 #   GH_TOKEN      Token with actions: read
 #   REPO          owner/repo
 #   REF           Full Git ref whose caches are listed, e.g. refs/pull/12/merge
-#   RUN_ID, RUN_ATTEMPT, RUNNER_OS, GITHUB_STEP_SUMMARY   report only
+#   RUN_ID, RUNNER_OS, GITHUB_STEP_SUMMARY   report only
 set -euo pipefail
 
 die() {
@@ -65,9 +65,9 @@ cmd_expect_none() {
 }
 
 cmd_report() {
-  require_env RUN_ID RUN_ATTEMPT RUNNER_OS GITHUB_STEP_SUMMARY
-  local run_prefix="asfx-$RUN_ID-$RUN_ATTEMPT-"
-  local robolectric_prefix="$RUNNER_OS-robolectric-asfx-$RUN_ID-$RUN_ATTEMPT"
+  require_env RUN_ID RUNNER_OS GITHUB_STEP_SUMMARY
+  local run_prefix="asfx-$RUN_ID-"
+  local robolectric_prefix="$RUNNER_OS-robolectric-asfx-$RUN_ID"
   local entries
   entries="$(list_entries | jq --arg run "$run_prefix" --arg robo "$robolectric_prefix" '
     [.[] | select(.key | startswith($run) or startswith($robo) or startswith("gradle-"))] | sort_by(.key)')"

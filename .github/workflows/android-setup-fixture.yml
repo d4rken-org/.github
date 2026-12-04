@@ -7,7 +7,8 @@ name: Android setup fixture
 #                             from the mirror.
 #   read-only-default         On pull requests the default cache-read-only writes no Gradle cache entry.
 #   report                    Lists the cache entries this run created.
-# The asfx-<run id>-<run attempt>- key prefixes keep every run attempt apart from all others.
+# The asfx-<run id>- key prefixes are scoped to the run, so "Re-run failed jobs" finds the entries of the jobs
+# that already passed.
 
 on:
   push:
@@ -49,7 +50,7 @@ jobs:
     # The shape in the prefix keeps a job from restoring a sibling shape's entry, and the same job value and
     # matrix in warm give warm an exact hit on this job's entry.
     env:
-      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shape }}-
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ matrix.shape }}-
       GRADLE_BUILD_ACTION_CACHE_KEY_JOB: ${{ matrix.shape }}
     steps:
       - name: Checkout
@@ -65,7 +66,7 @@ jobs:
           cache-read-only: 'false'
           robolectric: ${{ matrix.robolectric }}
           robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}
+          robolectric-group: asfx-${{ github.run_id }}
 
       - name: Set up with an explicit Robolectric instance
         if: matrix.shape == 'test-foss'
@@ -74,7 +75,7 @@ jobs:
           cache-read-only: 'false'
           robolectric: ${{ matrix.robolectric }}
           robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}
+          robolectric-group: asfx-${{ github.run_id }}
           robolectric-instance: ${{ matrix.shape }}
 
       - name: Run ${{ matrix.task }}
@@ -91,7 +92,7 @@ jobs:
           mode: save
           robolectric: ${{ matrix.robolectric }}
           robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}
+          robolectric-group: asfx-${{ github.run_id }}
 
       - name: Save the Robolectric jars of the explicit instance
         if: always() && matrix.shape == 'test-foss'
@@ -100,7 +101,7 @@ jobs:
           mode: save
           robolectric: ${{ matrix.robolectric }}
           robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}
+          robolectric-group: asfx-${{ github.run_id }}
           robolectric-instance: ${{ matrix.shape }}
 
   # Passing offline proves the cold entry of the shape was complete. For the test shapes it also proves
@@ -122,7 +123,7 @@ jobs:
           - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
           - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
     env:
-      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shape }}-
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ matrix.shape }}-
       GRADLE_BUILD_ACTION_CACHE_KEY_JOB: ${{ matrix.shape }}
     steps:
       - name: Checkout
@@ -139,7 +140,7 @@ jobs:
           cache-read-only: 'true'
           robolectric: ${{ matrix.robolectric }}
           robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}
+          robolectric-group: asfx-${{ github.run_id }}
 
       - name: Set up with an explicit Robolectric instance
         if: matrix.shape == 'test-foss'
@@ -148,7 +149,7 @@ jobs:
           cache-read-only: 'true'
           robolectric: ${{ matrix.robolectric }}
           robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}-${{ github.run_attempt }}
+          robolectric-group: asfx-${{ github.run_id }}
           robolectric-instance: ${{ matrix.shape }}
 
       - name: Block Maven Central and the mirror
@@ -226,7 +227,7 @@ jobs:
     permissions:
       contents: read
     env:
-      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ github.run_attempt }}-rodefault-
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-rodefault-
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -261,7 +262,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
-          PREFIX: asfx-${{ github.run_id }}-${{ github.run_attempt }}-rodefault-
+          PREFIX: asfx-${{ github.run_id }}-rodefault-
         run: actions/android-setup/tests/caches.sh expect-none "$PREFIX"
 
   report:
@@ -289,5 +290,4 @@ jobs:
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
           RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: actions/android-setup/tests/caches.sh report
