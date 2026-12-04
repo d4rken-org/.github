@@ -1,0 +1,19 @@
+configurations {
+    deps
+}
+
+dependencies {
+    deps 'mirroronly:drm-dep:1.0'
+    deps 'org.apiguardian:apiguardian-api:1.1.2'
+}
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS drm root project: ${describe(repositories)}"
+
+tasks.register('resolveDeps') {
+    def files = configurations.deps
+    inputs.files(files)
+    doLast {
+        println "RESOLVED drm: ${files.files*.name.sort().join(' ')}"
+    }
+}

@@ -1,0 +1,57 @@
+name: Android setup static checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'actions/android-setup/**'
+      - '.github/workflows/android-setup-static.yml'
+  pull_request:
+    paths:
+      - 'actions/android-setup/**'
+      - '.github/workflows/android-setup-static.yml'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # shellcheck is preinstalled on ubuntu-24.04
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck actions/android-setup/*.sh actions/android-setup/tests/*.sh
+
+      # Scoped to the android-setup workflows. rhysd/actionlint 1.7.12, pinned by digest.
+      - name: actionlint
+        run: >-
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo
+          rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+          .github/workflows/android-setup-static.yml
+          .github/workflows/android-setup-scripts.yml
+          .github/workflows/android-setup-fixture.yml
+
+      - name: zizmor
+        run: |
+          pipx run --spec zizmor==1.33.1 zizmor --offline \
+            .github/workflows/android-setup-static.yml \
+            .github/workflows/android-setup-scripts.yml \
+            .github/workflows/android-setup-fixture.yml \
+            actions/android-setup/action.yml
+
+      - name: Check action pins
+        run: actions/android-setup/tests/check-pins.sh

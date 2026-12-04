@@ -1,0 +1,32 @@
+pluginManagement {
+    repositories {
+        mavenCentral()
+        maven {
+            url = System.getenv('MIRROR_TEST_OTHER_URL')
+            allowInsecureProtocol = true
+        }
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+dependencyResolutionManagement {
+    // Without Maven Central, so this container has to stay as declared
+    repositories {
+        maven {
+            url = System.getenv('MIRROR_TEST_OTHER_URL')
+            allowInsecureProtocol = true
+        }
+    }
+}
+
+rootProject.name = 'main'
+include 'app'
+includeBuild 'included'
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS main pluginManagement: ${describe(pluginManagement.repositories)}"
+println "REPOS main dependencyResolutionManagement: ${describe(dependencyResolutionManagement.repositories)}"

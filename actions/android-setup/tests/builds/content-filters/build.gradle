@@ -1,0 +1,42 @@
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                url = System.getenv('MIRROR_TEST_EXCLUSIVE_URL')
+                allowInsecureProtocol = true
+            }
+        }
+        filter {
+            includeGroup 'exclusive.group'
+        }
+    }
+    mavenCentral()
+    maven {
+        url = System.getenv('MIRROR_TEST_OTHER_URL')
+        allowInsecureProtocol = true
+        content {
+            includeGroup 'filtered.group'
+        }
+    }
+}
+
+configurations {
+    deps
+}
+
+dependencies {
+    deps 'exclusive.group:lib:1.0'
+    deps 'filtered.group:lib:1.0'
+    deps 'org.apiguardian:apiguardian-api:1.1.2'
+}
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS content-filters project: ${describe(repositories)}"
+
+tasks.register('resolveDeps') {
+    def files = configurations.deps
+    inputs.files(files)
+    doLast {
+        println "RESOLVED content-filters: ${files.files*.name.sort().join(' ')}"
+    }
+}

@@ -1,0 +1,39 @@
+name: Android setup script tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'actions/android-setup/**'
+      - '.github/workflows/android-setup-scripts.yml'
+  pull_request:
+    paths:
+      - 'actions/android-setup/**'
+      - '.github/workflows/android-setup-scripts.yml'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run the script tests
+        run: actions/android-setup/tests/run.sh

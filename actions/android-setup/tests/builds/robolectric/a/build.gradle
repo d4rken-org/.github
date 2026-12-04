@@ -1,0 +1,8 @@
+// Leaves robolectric.dependency.repo.url unset
+plugins {
+    id 'java'
+}
+
+afterEvaluate {
+    println "ROBOLECTRIC :a: ${tasks.named('test').get().systemProperties['robolectric.dependency.repo.url']}"
+}

@@ -1,0 +1,293 @@
+name: Android setup fixture
+
+# Builds actions/android-setup/test-fixture through the action.
+#   cold                      Fills a Gradle cache entry per shape and the Robolectric jar cache.
+#   warm                      Restores them read-only, blocks Maven Central and the mirror, and builds offline.
+#   central-blocked           Builds without any cache with only Maven Central blocked, so everything comes
+#                             from the mirror.
+#   read-only-default         On pull requests the default cache-read-only writes no Gradle cache entry.
+#   report                    Lists the cache entries this run created.
+# The asfx-<run id>- key prefixes are scoped to the run, so "Re-run failed jobs" finds the entries of the jobs
+# that already passed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'actions/android-setup/**'
+      - '.github/workflows/android-setup-fixture.yml'
+  pull_request:
+    paths:
+      - 'actions/android-setup/**'
+      - '.github/workflows/android-setup-fixture.yml'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # zizmor's self-repository audit wants $/actions/android-setup, but actionlint 1.7.12 rejects $/ references,
+  # so every step below keeps ./actions/android-setup.
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: lint-foss, task: lintVitalFossRelease, robolectric: 'false' }
+          - { shape: lint-gplay, task: lintVitalGplayRelease, robolectric: 'false' }
+          - { shape: build-foss, task: assembleFossDebug, robolectric: 'false' }
+          - { shape: build-gplay, task: assembleGplayDebug, robolectric: 'false' }
+          - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
+          - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
+    # setup-gradle v5.0.2 (sources/src/caching/cache-key.ts) keys its entry as
+    # <prefix>gradle-home-v1|<os>|<job>[<workflow and matrix hash>]-<commit>.
+    # The shape in the prefix keeps a job from restoring a sibling shape's entry, and the same job value and
+    # matrix in warm give warm an exact hit on this job's entry.
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ matrix.shape }}-
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: ${{ matrix.shape }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # test-gplay leaves robolectric-instance at its default, the job id plus a hash of the matrix values.
+      - name: Set up
+        if: matrix.shape != 'test-foss'
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          cache-read-only: 'false'
+          robolectric: ${{ matrix.robolectric }}
+          robolectric-version: '4.16.1'
+          robolectric-group: asfx-${{ github.run_id }}
+
+      - name: Set up with an explicit Robolectric instance
+        if: matrix.shape == 'test-foss'
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          cache-read-only: 'false'
+          robolectric: ${{ matrix.robolectric }}
+          robolectric-version: '4.16.1'
+          robolectric-group: asfx-${{ github.run_id }}
+          robolectric-instance: ${{ matrix.shape }}
+
+      - name: Run ${{ matrix.task }}
+        working-directory: actions/android-setup/test-fixture
+        env:
+          TASK: ${{ matrix.task }}
+          SHAPE: ${{ matrix.shape }}
+        run: ./gradlew "$TASK" 2>&1 | tee "$RUNNER_TEMP/gradle-$SHAPE.log"
+
+      - name: Save the Robolectric jars
+        if: always() && matrix.shape != 'test-foss'
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          mode: save
+          robolectric: ${{ matrix.robolectric }}
+          robolectric-version: '4.16.1'
+          robolectric-group: asfx-${{ github.run_id }}
+
+      - name: Save the Robolectric jars of the explicit instance
+        if: always() && matrix.shape == 'test-foss'
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          mode: save
+          robolectric: ${{ matrix.robolectric }}
+          robolectric-version: '4.16.1'
+          robolectric-group: asfx-${{ github.run_id }}
+          robolectric-instance: ${{ matrix.shape }}
+
+  # Passing offline proves the cold entry of the shape was complete. For the test shapes it also proves
+  # Robolectric loaded android-all from the restored jar cache: every host it could download from is blocked.
+  warm:
+    needs: cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: lint-foss, task: lintVitalFossRelease, robolectric: 'false' }
+          - { shape: lint-gplay, task: lintVitalGplayRelease, robolectric: 'false' }
+          - { shape: build-foss, task: assembleFossDebug, robolectric: 'false' }
+          - { shape: build-gplay, task: assembleGplayDebug, robolectric: 'false' }
+          - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
+          - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ matrix.shape }}-
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: ${{ matrix.shape }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # Runs while the mirror is reachable, so the init script is installed: Gradle's module metadata cache is
+      # per repository, and offline resolution needs the repositories of the cold build.
+      - name: Set up
+        if: matrix.shape != 'test-foss'
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          cache-read-only: 'true'
+          robolectric: ${{ matrix.robolectric }}
+          robolectric-version: '4.16.1'
+          robolectric-group: asfx-${{ github.run_id }}
+
+      - name: Set up with an explicit Robolectric instance
+        if: matrix.shape == 'test-foss'
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          cache-read-only: 'true'
+          robolectric: ${{ matrix.robolectric }}
+          robolectric-version: '4.16.1'
+          robolectric-group: asfx-${{ github.run_id }}
+          robolectric-instance: ${{ matrix.shape }}
+
+      - name: Block Maven Central and the mirror
+        run: >-
+          actions/android-setup/tests/block-hosts.sh
+          repo.maven.apache.org repo1.maven.org maven-central.storage-download.googleapis.com
+
+      - name: Check the restored android-all jar
+        if: matrix.robolectric == 'true'
+        run: |
+          jar="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar"
+          if [[ ! -f "$jar" ]]; then
+            echo "::error::The Robolectric cache restore did not provide $jar"
+            exit 1
+          fi
+          ls -l "$jar"
+
+      - name: Run ${{ matrix.task }} offline
+        working-directory: actions/android-setup/test-fixture
+        env:
+          TASK: ${{ matrix.task }}
+          SHAPE: ${{ matrix.shape }}
+        run: ./gradlew --offline "$TASK" 2>&1 | tee "$RUNNER_TEMP/gradle-$SHAPE.log"
+
+  # A cold build with only Maven Central blocked has to resolve everything through the mirror.
+  central-blocked:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: lint-foss, task: lintVitalFossRelease, robolectric: 'false' }
+          - { shape: lint-gplay, task: lintVitalGplayRelease, robolectric: 'false' }
+          - { shape: build-foss, task: assembleFossDebug, robolectric: 'false' }
+          - { shape: build-gplay, task: assembleGplayDebug, robolectric: 'false' }
+          - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
+          - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Block Maven Central
+        run: actions/android-setup/tests/block-hosts.sh repo.maven.apache.org repo1.maven.org
+
+      - name: Set up
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          gradle-cache-disabled: 'true'
+          robolectric: 'false'
+
+      - name: Run ${{ matrix.task }}
+        working-directory: actions/android-setup/test-fixture
+        env:
+          TASK: ${{ matrix.task }}
+          SHAPE: ${{ matrix.shape }}
+        run: ./gradlew "$TASK" 2>&1 | tee "$RUNNER_TEMP/gradle-$SHAPE.log"
+
+      - name: Summarize resolution failures
+        if: failure()
+        env:
+          SHAPE: ${{ matrix.shape }}
+          GRADLE_TEST_RESULTS: actions/android-setup/test-fixture/app/build/test-results
+        run: actions/android-setup/tests/gradle-failure-summary.sh "$RUNNER_TEMP/gradle-$SHAPE.log" "$SHAPE"
+
+  # On a push to the default branch the default cache-read-only writes by design.
+  read-only-default:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-rodefault-
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up with the default cache-read-only
+        uses: ./actions/android-setup # zizmor: ignore[self-repository]
+        with:
+          robolectric: 'false'
+
+      - name: Run help
+        working-directory: actions/android-setup/test-fixture
+        run: ./gradlew help 2>&1 | tee "$RUNNER_TEMP/gradle-rodefault.log"
+
+  read-only-default-check:
+    needs: read-only-default
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check that no Gradle cache entry was written
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          PREFIX: asfx-${{ github.run_id }}-rodefault-
+        run: actions/android-setup/tests/caches.sh expect-none "$PREFIX"
+
+  report:
+    needs:
+      - cold
+      - warm
+      - central-blocked
+      - read-only-default
+      - read-only-default-check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Report the cache entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: actions/android-setup/tests/caches.sh report

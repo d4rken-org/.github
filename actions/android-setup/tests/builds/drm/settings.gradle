@@ -1,0 +1,15 @@
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        mavenCentral()
+        maven {
+            url = System.getenv('MIRROR_TEST_OTHER_URL')
+            allowInsecureProtocol = true
+        }
+    }
+}
+
+rootProject.name = 'drm'
+
+def describe = { repos -> repos.collect { it instanceof MavenArtifactRepository ? it.url.toString() : it.name }.join(' ') }
+println "REPOS drm dependencyResolutionManagement: ${describe(dependencyResolutionManagement.repositories)}"
