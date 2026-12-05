@@ -10,7 +10,7 @@
 #   GH_TOKEN      Token with actions: read
 #   REPO          owner/repo
 #   REF           Full Git ref whose caches are listed, e.g. refs/pull/12/merge
-#   RUN_ID, RUNNER_OS, GITHUB_STEP_SUMMARY   report only
+#   RUN_ID, GITHUB_STEP_SUMMARY   report only
 set -euo pipefail
 
 die() {
@@ -65,12 +65,11 @@ cmd_expect_none() {
 }
 
 cmd_report() {
-  require_env RUN_ID RUNNER_OS GITHUB_STEP_SUMMARY
+  require_env RUN_ID GITHUB_STEP_SUMMARY
   local run_prefix="asfx-$RUN_ID-"
-  local robolectric_prefix="$RUNNER_OS-robolectric-asfx-$RUN_ID"
   local entries
-  entries="$(list_entries | jq --arg run "$run_prefix" --arg robo "$robolectric_prefix" '
-    [.[] | select(.key | startswith($run) or startswith($robo) or startswith("gradle-"))] | sort_by(.key)')"
+  entries="$(list_entries | jq --arg run "$run_prefix" '
+    [.[] | select(.key | startswith($run) or startswith("gradle-"))] | sort_by(.key)')"
 
   local totals
   totals="$(jq -r --arg run "$run_prefix" '
@@ -89,22 +88,20 @@ cmd_report() {
   {
     echo "### Cache entries of \`$REF\`"
     echo
-    echo "Keys starting with \`$run_prefix\`, \`$robolectric_prefix\` or \`gradle-\`."
+    echo "Keys starting with \`$run_prefix\` or \`gradle-\`."
     echo
     if [[ "$(jq length <<<"$entries")" -eq 0 ]]; then
       echo "None."
     else
       echo "| Key | MiB | Created | Note |"
       echo "| --- | ---: | --- | --- |"
-      jq -r --arg run "$run_prefix" --arg robo "$robolectric_prefix" '
+      jq -r --arg run "$run_prefix" '
         def cell: gsub("\\|"; "\\|");
         .[]
         | (if (.key | startswith("gradle-")) then
              "setup-gradle content-addressed entry, deduplicated across runs: may be shared with other runs or older than this one"
-           elif (.key | startswith($run)) then
-             "Gradle home of shape \(.key | ltrimstr($run) | sub("-gradle-.*$"; ""))"
            else
-             "Robolectric jars"
+             "Gradle home of shape \(.key | ltrimstr($run) | sub("-gradle-.*$"; ""))"
            end) as $note
         | "| `\(.key | cell)` | \(.size_in_bytes / 1048576 * 10 | round / 10) | \(.created_at) | \($note) |"' <<<"$entries"
     fi

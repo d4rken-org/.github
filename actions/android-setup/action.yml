@@ -1,12 +1,8 @@
 name: 'Android setup'
-description: 'Set up Java, the Android SDK and Gradle for an Android build, with a Maven Central mirror in front of Maven Central and an optional cache for the Robolectric android-all jars.'
+description: 'Set up Java, the Android SDK and Gradle for an Android build, with a Maven Central mirror in front of Maven Central.'
 author: 'd4rken-org'
 
 inputs:
-  mode:
-    description: "'setup' prepares the job. 'save' saves the Robolectric jar cache and does nothing else; call it at the end of the job from a step with `if: always()` so it also runs after failed tests."
-    required: false
-    default: 'setup'
   java-version:
     description: 'Temurin JDK version, passed to actions/setup-java.'
     required: false
@@ -31,123 +27,38 @@ inputs:
     description: 'Base URL of the Maven Central mirror.'
     required: false
     default: 'https://maven-central.storage-download.googleapis.com/maven2/'
-  robolectric:
-    description: "'true' caches the Robolectric android-all jars in ~/.m2/repository/org/robolectric. Setup mode restores them; save mode saves them when jars were added or changed. Needs robolectric-version and a save-mode call at the end of the job."
-    required: false
-    default: 'false'
-  robolectric-version:
-    description: "Robolectric version of the build. Part of the cache key, so a version bump starts from an empty cache. Required when robolectric is 'true'. Letters, digits, '.', '_', '+' and '-' only."
-    required: false
-  robolectric-group:
-    description: "Jobs with the same group restore each other's saved jars. Give jobs that need different android-all jars different groups. Letters, digits, '.', '_', '+' and '-' only."
-    required: false
-    default: 'default'
-  robolectric-instance:
-    description: "Keeps cache saves of different jobs in one run and group apart. Empty means the job id, plus a hash of the job's matrix values when it has a matrix. Letters, digits, '.', '_', '+' and '-' only."
-    required: false
-    default: ''
 
 runs:
   using: 'composite'
   steps:
     - name: Validate inputs
-      id: validate
-      if: ${{ !cancelled() }}
       shell: bash
       env:
-        SETUP_MODE: ${{ inputs.mode }}
         MAVEN_MIRROR: ${{ inputs.maven-mirror }}
-        ROBOLECTRIC_ENABLED: ${{ inputs.robolectric }}
-        ROBOLECTRIC_VERSION: ${{ inputs.robolectric-version }}
-        ROBOLECTRIC_GROUP: ${{ inputs.robolectric-group }}
-        ROBOLECTRIC_INSTANCE: ${{ inputs.robolectric-instance }}
       run: |
         "$GITHUB_ACTION_PATH/validate-inputs.sh"
 
     - name: Set up Java
-      if: ${{ inputs.mode == 'setup' }}
       uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
 
     - name: Set up the Android SDK
-      if: ${{ inputs.mode == 'setup' }}
       uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         packages: ${{ inputs.android-packages }}
 
     - name: Set up Gradle
-      if: ${{ inputs.mode == 'setup' }}
       uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       with:
         cache-read-only: ${{ inputs.cache-read-only }}
         cache-disabled: ${{ inputs.gradle-cache-disabled }}
 
     - name: Configure the Maven Central mirror
-      if: ${{ inputs.mode == 'setup' }}
       shell: bash
       env:
         MIRROR_ENABLED: ${{ inputs.maven-mirror }}
         MIRROR_URL: ${{ inputs.maven-mirror-url }}
       run: |
         "$GITHUB_ACTION_PATH/mirror-guard.sh"
-
-    - name: Compute the Robolectric cache key
-      id: robolectric-key
-      if: ${{ inputs.mode == 'setup' && inputs.robolectric == 'true' }}
-      shell: bash
-      env:
-        ROBOLECTRIC_VERSION: ${{ inputs.robolectric-version }}
-        ROBOLECTRIC_GROUP: ${{ inputs.robolectric-group }}
-        ROBOLECTRIC_INSTANCE: ${{ inputs.robolectric-instance }}
-        MATRIX_JSON: ${{ toJSON(matrix) }}
-      run: |
-        "$GITHUB_ACTION_PATH/robolectric.sh" key
-
-    - name: Restore the Robolectric jars
-      if: ${{ inputs.mode == 'setup' && inputs.robolectric == 'true' }}
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          ~/.m2/repository/org/robolectric/android-all-instrumented
-          ~/.m2/repository/org/robolectric/android-all
-        key: ${{ steps.robolectric-key.outputs.key }}
-        restore-keys: ${{ steps.robolectric-key.outputs.prefix }}
-
-    - name: Validate the restored Robolectric jars
-      if: ${{ inputs.mode == 'setup' && inputs.robolectric == 'true' }}
-      shell: bash
-      env:
-        ROBOLECTRIC_GROUP: ${{ inputs.robolectric-group }}
-        ROBOLECTRIC_INSTANCE: ${{ inputs.robolectric-instance }}
-        MATRIX_JSON: ${{ toJSON(matrix) }}
-        ROBOLECTRIC_KEY: ${{ steps.robolectric-key.outputs.key }}
-      run: |
-        "$GITHUB_ACTION_PATH/robolectric.sh" restore
-
-    - name: Skip saving
-      if: ${{ !cancelled() && inputs.mode == 'save' && inputs.robolectric != 'true' && steps.validate.outcome == 'success' }}
-      shell: bash
-      run: |
-        echo "Save mode only saves the Robolectric jar cache, and robolectric is not 'true': nothing to do."
-
-    - name: Check the Robolectric jars for changes
-      id: robolectric-check
-      if: ${{ !cancelled() && inputs.mode == 'save' && inputs.robolectric == 'true' && steps.validate.outcome == 'success' }}
-      shell: bash
-      env:
-        ROBOLECTRIC_GROUP: ${{ inputs.robolectric-group }}
-        ROBOLECTRIC_INSTANCE: ${{ inputs.robolectric-instance }}
-        MATRIX_JSON: ${{ toJSON(matrix) }}
-      run: |
-        "$GITHUB_ACTION_PATH/robolectric.sh" save-check
-
-    - name: Save the Robolectric jars
-      if: ${{ !cancelled() && inputs.mode == 'save' && inputs.robolectric == 'true' && steps.robolectric-check.outputs.save == 'true' }}
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          ~/.m2/repository/org/robolectric/android-all-instrumented
-          ~/.m2/repository/org/robolectric/android-all
-        key: ${{ steps.robolectric-check.outputs.key }}

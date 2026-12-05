@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic tests for mirror-guard.sh, maven-mirror.init.gradle, robolectric.sh, validate-inputs.sh and
-# check-pins.sh.
+# Hermetic tests for mirror-guard.sh, maven-mirror.init.gradle, validate-inputs.sh and check-pins.sh.
 # Fake repositories run on 127.0.0.1; Maven Central, the Gradle Plugin Portal and (if Gradle 9.5.0 is not
 # downloaded yet) services.gradle.org are reached over the network.
 # Gradle runs with a temporary GRADLE_USER_HOME that only shares wrapper/dists with ~/.gradle.
@@ -226,157 +225,23 @@ mkdir -p "$fake_home"
 run_guard - true "$ok_url" HOME="$fake_home"
 check "guard unset GRADLE_USER_HOME: installs to \$HOME/.gradle/init.d" test -f "$fake_home/.gradle/init.d/$SCRIPT_NAME"
 
-echo "== Robolectric cache"
+echo "== Input validation"
 
-ROBO="$ACTION_DIR/robolectric.sh"
 VALIDATE="$ACTION_DIR/validate-inputs.sh"
-robo_home="$WORK/robo-home"
-robo_temp="$WORK/robo-temp"
-robo_output="$WORK/robo-github-output"
-robo_out="$WORK/robo.out"
-robo_repo="$robo_home/.m2/repository"
-all_dir="$robo_repo/org/robolectric/android-all/14-robolectric-10818077"
-instr_dir="$robo_repo/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7"
-mismatch_jar="$robo_repo/org/robolectric/android-all-instrumented/other/mismatch.jar"
-ROBO_KEY='Linux-robolectric-default-4.16.1-123-1-unit'
-
-# run_robo <subcommand> [VAR=value...]: GITHUB_OUTPUT is emptied first, output goes to $robo_out
-run_robo() {
-  local subcommand=$1
-  shift
-  : >"$robo_output"
-  robo_rc=0
-  env HOME="$robo_home" RUNNER_TEMP="$robo_temp" GITHUB_OUTPUT="$robo_output" RUNNER_OS=Linux \
-    GITHUB_RUN_ID=123 GITHUB_RUN_ATTEMPT=1 GITHUB_JOB=unit MATRIX_JSON=null ROBOLECTRIC_GROUP=default \
-    ROBOLECTRIC_VERSION=4.16.1 ROBOLECTRIC_INSTANCE='' ROBOLECTRIC_KEY="$ROBO_KEY" "$@" \
-    "$ROBO" "$subcommand" >"$robo_out" 2>&1 || robo_rc=$?
-}
-
-# robo_output_value <name>: last value written to GITHUB_OUTPUT
-robo_output_value() {
-  sed -n "s/^$1=//p" "$robo_output" | tail -n 1
-}
-
-reset_robo() {
-  rm -rf -- "$robo_home" "$robo_temp"
-  mkdir -p "$robo_home" "$robo_temp"
-}
-
-# make_jar <path> [valid|missing|mismatch]: random content plus a .sha512 sibling in the given state
-make_jar() {
-  mkdir -p "$(dirname "$1")"
-  head -c 4096 /dev/urandom >"$1"
-  case "${2:-valid}" in
-    # Surrounding whitespace is part of the test: it has to be ignored
-    valid) printf '  %s \n' "$(sha512sum <"$1" | cut -d' ' -f1)" >"$1.sha512" ;;
-    missing) rm -f -- "$1.sha512" ;;
-    mismatch) printf '%s\n' "$(printf 'other' | sha512sum | cut -d' ' -f1)" >"$1.sha512" ;;
-  esac
-}
-
-robo_save_value() {
-  test "$(robo_output_value save)" = "$1"
-}
-
-matches() { [[ "$1" =~ $2 ]]; }
-
-reset_robo
-make_jar "$instr_dir/android-all-instrumented-14-robolectric-10818077-i7.jar" valid
-make_jar "$all_dir/android-all-14-robolectric-10818077.jar" missing
-make_jar "$mismatch_jar" mismatch
-run_robo restore
-check "robolectric restore: exits 0" test "$robo_rc" -eq 0
-check "robolectric restore: keeps the jar with a matching .sha512" test -f "$instr_dir/android-all-instrumented-14-robolectric-10818077-i7.jar"
-check "robolectric restore: keeps the matching .sha512" test -f "$instr_dir/android-all-instrumented-14-robolectric-10818077-i7.jar.sha512"
-check "robolectric restore: drops the jar without .sha512" test ! -e "$all_dir/android-all-14-robolectric-10818077.jar"
-check "robolectric restore: drops the jar with a mismatched .sha512" test ! -e "$mismatch_jar"
-check "robolectric restore: drops the mismatched .sha512" test ! -e "$mismatch_jar.sha512"
-check "robolectric restore: reports 1 restored, 2 dropped" has_text "$robo_out" "1 valid jars restored, 2 dropped"
-
-run_robo save-check
-check "robolectric save-check without changes: exits 0" test "$robo_rc" -eq 0
-check "robolectric save-check without changes: save=false" robo_save_value false
-check "robolectric save-check: key from the restore state" test "$(robo_output_value key)" = "$ROBO_KEY"
-
-make_jar "$robo_repo/org/robolectric/android-all/15-robolectric-12650502/android-all-15-robolectric-12650502.jar" valid
-run_robo save-check
-check "robolectric save-check after a new valid jar: save=true" robo_save_value true
-check "robolectric save-check after a new valid jar: reports it" has_text "$robo_out" "1 added or changed"
-
-reset_robo
-make_jar "$all_dir/android-all-14-robolectric-10818077.jar" missing
-run_robo restore
-make_jar "$all_dir/android-all-14-robolectric-10818077.jar" valid
-run_robo save-check
-check "robolectric save-check after re-downloading a dropped jar: save=true" robo_save_value true
-
-reset_robo
-make_jar "$instr_dir/android-all-instrumented-14-robolectric-10818077-i7.jar" valid
-run_robo restore
-head -c 100 /dev/urandom >"$instr_dir/android-all-instrumented-14-robolectric-10818077-i7.jar"
-run_robo save-check
-check "robolectric save-check with a jar corrupted after restore: drops it" test ! -e "$instr_dir/android-all-instrumented-14-robolectric-10818077-i7.jar"
-check "robolectric save-check with a jar corrupted after restore: save=false" robo_save_value false
-
-reset_robo
-run_robo save-check
-check "robolectric save-check without restore state: exits 0" test "$robo_rc" -eq 0
-check "robolectric save-check without restore state: save=false" robo_save_value false
-check "robolectric save-check without restore state: explains" has_text "$robo_out" "No Robolectric restore state"
-
-run_robo restore ROBOLECTRIC_GROUP=other
-run_robo save-check
-check "robolectric save-check with state for another group only: save=false" robo_save_value false
-
-matrix_a=$'{\n  "api": 34,\n  "variant": "foss"\n}'
-matrix_b=$'{\n  "api": 35,\n  "variant": "foss"\n}'
-run_robo key MATRIX_JSON="$matrix_a"
-check "robolectric key: exits 0" test "$robo_rc" -eq 0
-instance_a=$(robo_output_value instance)
-key_a=$(robo_output_value key)
-check "robolectric key: matrix instance is the job plus 8 hex" matches "$instance_a" '^unit-[0-9a-f]{8}$'
-check "robolectric key: no comma in the key" matches "$key_a" '^[^,]+$'
-check "robolectric key: no newline in the key (prefix, key, instance: 3 output lines)" test "$(wc -l <"$robo_output")" -eq 3
-check "robolectric key: prefix" test "$(robo_output_value prefix)" = 'Linux-robolectric-default-4.16.1-'
-check "robolectric key: key is prefix, run id, attempt and instance" test "$key_a" = "Linux-robolectric-default-4.16.1-123-1-$instance_a"
-run_robo key MATRIX_JSON="$matrix_a"
-check "robolectric key: stable for the same matrix" test "$(robo_output_value key)" = "$key_a"
-run_robo key MATRIX_JSON="$matrix_b"
-check "robolectric key: differs for a different matrix" test "$(robo_output_value instance)" != "$instance_a"
-run_robo key MATRIX_JSON=null
-check "robolectric key: job id alone without a matrix" test "$(robo_output_value instance)" = unit
-run_robo key MATRIX_JSON=''
-check "robolectric key: job id alone for an empty matrix JSON" test "$(robo_output_value instance)" = unit
-run_robo key ROBOLECTRIC_INSTANCE=shard-1 ROBOLECTRIC_GROUP=sdk35
-check "robolectric key: explicit group and instance" test "$(robo_output_value key)" = 'Linux-robolectric-sdk35-4.16.1-123-1-shard-1'
-run_robo key ROBOLECTRIC_INSTANCE='a,b'
-check "robolectric key: rejects a comma in the instance" test "$robo_rc" -ne 0
-run_robo key ROBOLECTRIC_VERSION='4.16,1'
-check "robolectric key: rejects a comma in the version" test "$robo_rc" -ne 0
+validate_out="$WORK/validate.out"
 
 # run_validate [VAR=value...]: valid inputs unless overridden
 run_validate() {
   validate_rc=0
-  env HOME="$robo_home" SETUP_MODE=setup MAVEN_MIRROR=true ROBOLECTRIC_ENABLED=true ROBOLECTRIC_VERSION=4.16.1 \
-    ROBOLECTRIC_GROUP=default ROBOLECTRIC_INSTANCE='' "$@" "$VALIDATE" >"$robo_out" 2>&1 || validate_rc=$?
+  env MAVEN_MIRROR=true "$@" "$VALIDATE" >"$validate_out" 2>&1 || validate_rc=$?
 }
 run_validate
-check "validate: accepts valid inputs" test "$validate_rc" -eq 0
-run_validate ROBOLECTRIC_INSTANCE='a,b'
-check "validate: rejects a comma in the instance" test "$validate_rc" -ne 0
-check "validate: reports the instance" has_text "$robo_out" "::error::robolectric-instance"
-run_validate ROBOLECTRIC_VERSION='4.16,1'
-check "validate: rejects a comma in the version" test "$validate_rc" -ne 0
-run_validate ROBOLECTRIC_VERSION=''
-check "validate: rejects a missing version when robolectric is true" test "$validate_rc" -ne 0
-run_validate ROBOLECTRIC_ENABLED=false ROBOLECTRIC_VERSION=''
-check "validate: accepts a missing version when robolectric is false" test "$validate_rc" -eq 0
-run_validate ROBOLECTRIC_GROUP='a/b'
-check "validate: rejects a slash in the group" test "$validate_rc" -ne 0
-run_validate SETUP_MODE=restore
-check "validate: rejects an unknown mode" test "$validate_rc" -ne 0
+check "validate: accepts maven-mirror true" test "$validate_rc" -eq 0
+run_validate MAVEN_MIRROR=false
+check "validate: accepts maven-mirror false" test "$validate_rc" -eq 0
 run_validate MAVEN_MIRROR=yes
 check "validate: rejects a non-boolean maven-mirror" test "$validate_rc" -ne 0
+check "validate: reports maven-mirror" has_text "$validate_out" "::error::maven-mirror"
 
 echo "== Failure summary"
 
