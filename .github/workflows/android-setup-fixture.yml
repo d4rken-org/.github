@@ -1,8 +1,9 @@
 name: Android setup fixture
 
 # Builds actions/android-setup/test-fixture through the action.
-#   cold                      Fills a Gradle cache entry per shape and the Robolectric jar cache.
-#   warm                      Restores them read-only, blocks Maven Central and the mirror, and builds offline.
+#   cold                      Fills a Gradle cache entry per shape.
+#   warm                      Restores it read-only, blocks Maven Central and builds offline. Robolectric
+#                             downloads android-all from the mirror.
 #   central-blocked           Builds without any cache with only Maven Central blocked, so everything comes
 #                             from the mirror.
 #   read-only-default         On pull requests the default cache-read-only writes no Gradle cache entry.
@@ -39,12 +40,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shape: lint-foss, task: lintVitalFossRelease, robolectric: 'false' }
-          - { shape: lint-gplay, task: lintVitalGplayRelease, robolectric: 'false' }
-          - { shape: build-foss, task: assembleFossDebug, robolectric: 'false' }
-          - { shape: build-gplay, task: assembleGplayDebug, robolectric: 'false' }
-          - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
-          - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
+          - { shape: lint-foss, task: lintVitalFossRelease }
+          - { shape: lint-gplay, task: lintVitalGplayRelease }
+          - { shape: build-foss, task: assembleFossDebug }
+          - { shape: build-gplay, task: assembleGplayDebug }
+          - { shape: test-foss, task: testFossDebugUnitTest }
+          - { shape: test-gplay, task: testGplayDebugUnitTest }
     # setup-gradle v5.0.2 (sources/src/caching/cache-key.ts) keys its entry as
     # <prefix>gradle-home-v1|<os>|<job>[<workflow and matrix hash>]-<commit>.
     # The shape in the prefix keeps a job from restoring a sibling shape's entry, and the same job value and
@@ -58,25 +59,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # test-gplay leaves robolectric-instance at its default, the job id plus a hash of the matrix values.
       - name: Set up
-        if: matrix.shape != 'test-foss'
         uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'false'
-          robolectric: ${{ matrix.robolectric }}
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}
-
-      - name: Set up with an explicit Robolectric instance
-        if: matrix.shape == 'test-foss'
-        uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          cache-read-only: 'false'
-          robolectric: ${{ matrix.robolectric }}
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}
-          robolectric-instance: ${{ matrix.shape }}
 
       - name: Run ${{ matrix.task }}
         working-directory: actions/android-setup/test-fixture
@@ -85,27 +71,14 @@ jobs:
           SHAPE: ${{ matrix.shape }}
         run: ./gradlew "$TASK" 2>&1 | tee "$RUNNER_TEMP/gradle-$SHAPE.log"
 
-      - name: Save the Robolectric jars
-        if: always() && matrix.shape != 'test-foss'
-        uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          mode: save
-          robolectric: ${{ matrix.robolectric }}
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}
+      - name: Summarize resolution failures
+        if: failure()
+        env:
+          SHAPE: ${{ matrix.shape }}
+          GRADLE_TEST_RESULTS: actions/android-setup/test-fixture/app/build/test-results
+        run: actions/android-setup/tests/gradle-failure-summary.sh "$RUNNER_TEMP/gradle-$SHAPE.log" "$SHAPE"
 
-      - name: Save the Robolectric jars of the explicit instance
-        if: always() && matrix.shape == 'test-foss'
-        uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          mode: save
-          robolectric: ${{ matrix.robolectric }}
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}
-          robolectric-instance: ${{ matrix.shape }}
-
-  # Passing offline proves the cold entry of the shape was complete. For the test shapes it also proves
-  # Robolectric loaded android-all from the restored jar cache: every host it could download from is blocked.
+  # Passing offline proves the cold Gradle cache entry of the shape was complete.
   warm:
     needs: cold
     runs-on: ubuntu-24.04
@@ -116,12 +89,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shape: lint-foss, task: lintVitalFossRelease, robolectric: 'false' }
-          - { shape: lint-gplay, task: lintVitalGplayRelease, robolectric: 'false' }
-          - { shape: build-foss, task: assembleFossDebug, robolectric: 'false' }
-          - { shape: build-gplay, task: assembleGplayDebug, robolectric: 'false' }
-          - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
-          - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
+          - { shape: lint-foss, task: lintVitalFossRelease }
+          - { shape: lint-gplay, task: lintVitalGplayRelease }
+          - { shape: build-foss, task: assembleFossDebug }
+          - { shape: build-gplay, task: assembleGplayDebug }
+          - { shape: test-foss, task: testFossDebugUnitTest }
+          - { shape: test-gplay, task: testGplayDebugUnitTest }
     env:
       GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: asfx-${{ github.run_id }}-${{ matrix.shape }}-
       GRADLE_BUILD_ACTION_CACHE_KEY_JOB: ${{ matrix.shape }}
@@ -131,41 +104,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # Runs while the mirror is reachable, so the init script is installed: Gradle's module metadata cache is
-      # per repository, and offline resolution needs the repositories of the cold build.
+      # The init script has to be installed: Gradle's module metadata cache is per repository, and offline
+      # resolution needs the repositories of the cold build.
       - name: Set up
-        if: matrix.shape != 'test-foss'
         uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           cache-read-only: 'true'
-          robolectric: ${{ matrix.robolectric }}
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}
 
-      - name: Set up with an explicit Robolectric instance
-        if: matrix.shape == 'test-foss'
-        uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          cache-read-only: 'true'
-          robolectric: ${{ matrix.robolectric }}
-          robolectric-version: '4.16.1'
-          robolectric-group: asfx-${{ github.run_id }}
-          robolectric-instance: ${{ matrix.shape }}
-
-      - name: Block Maven Central and the mirror
-        run: >-
-          actions/android-setup/tests/block-hosts.sh
-          repo.maven.apache.org repo1.maven.org maven-central.storage-download.googleapis.com
-
-      - name: Check the restored android-all jar
-        if: matrix.robolectric == 'true'
-        run: |
-          jar="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar"
-          if [[ ! -f "$jar" ]]; then
-            echo "::error::The Robolectric cache restore did not provide $jar"
-            exit 1
-          fi
-          ls -l "$jar"
+      - name: Block Maven Central
+        run: actions/android-setup/tests/block-hosts.sh repo.maven.apache.org repo1.maven.org
 
       - name: Run ${{ matrix.task }} offline
         working-directory: actions/android-setup/test-fixture
@@ -173,6 +120,13 @@ jobs:
           TASK: ${{ matrix.task }}
           SHAPE: ${{ matrix.shape }}
         run: ./gradlew --offline "$TASK" 2>&1 | tee "$RUNNER_TEMP/gradle-$SHAPE.log"
+
+      - name: Summarize resolution failures
+        if: failure()
+        env:
+          SHAPE: ${{ matrix.shape }}
+          GRADLE_TEST_RESULTS: actions/android-setup/test-fixture/app/build/test-results
+        run: actions/android-setup/tests/gradle-failure-summary.sh "$RUNNER_TEMP/gradle-$SHAPE.log" "$SHAPE"
 
   # A cold build with only Maven Central blocked has to resolve everything through the mirror.
   central-blocked:
@@ -184,12 +138,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shape: lint-foss, task: lintVitalFossRelease, robolectric: 'false' }
-          - { shape: lint-gplay, task: lintVitalGplayRelease, robolectric: 'false' }
-          - { shape: build-foss, task: assembleFossDebug, robolectric: 'false' }
-          - { shape: build-gplay, task: assembleGplayDebug, robolectric: 'false' }
-          - { shape: test-foss, task: testFossDebugUnitTest, robolectric: 'true' }
-          - { shape: test-gplay, task: testGplayDebugUnitTest, robolectric: 'true' }
+          - { shape: lint-foss, task: lintVitalFossRelease }
+          - { shape: lint-gplay, task: lintVitalGplayRelease }
+          - { shape: build-foss, task: assembleFossDebug }
+          - { shape: build-gplay, task: assembleGplayDebug }
+          - { shape: test-foss, task: testFossDebugUnitTest }
+          - { shape: test-gplay, task: testGplayDebugUnitTest }
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -203,7 +157,6 @@ jobs:
         uses: ./actions/android-setup # zizmor: ignore[self-repository]
         with:
           gradle-cache-disabled: 'true'
-          robolectric: 'false'
 
       - name: Run ${{ matrix.task }}
         working-directory: actions/android-setup/test-fixture
@@ -236,8 +189,6 @@ jobs:
 
       - name: Set up with the default cache-read-only
         uses: ./actions/android-setup # zizmor: ignore[self-repository]
-        with:
-          robolectric: 'false'
 
       - name: Run help
         working-directory: actions/android-setup/test-fixture
